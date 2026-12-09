@@ -1,0 +1,1386 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Veloce — Visual Task & Focus Tracker</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#6366F1" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            obsidian: {
+              950: '#070A12',
+              900: '#0C111D',
+              850: '#111827',
+              800: '#161F30',
+              700: '#1F2A40',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+
+    /* Ambient background glow */
+    .dark .ambient-bg {
+      background-color: #070A12;
+      background-image:
+        radial-gradient(at 15% 10%, rgba(99, 102, 241, 0.14) 0px, transparent 48%),
+        radial-gradient(at 85% 15%, rgba(168, 85, 247, 0.11) 0px, transparent 45%),
+        radial-gradient(at 50% 95%, rgba(14, 165, 233, 0.08) 0px, transparent 50%);
+    }
+    html:not(.dark) .ambient-bg {
+      background-color: #F4F6FB;
+      background-image:
+        radial-gradient(at 15% 10%, rgba(99, 102, 241, 0.08) 0px, transparent 48%),
+        radial-gradient(at 85% 15%, rgba(168, 85, 247, 0.06) 0px, transparent 45%);
+    }
+
+    /* Glass surfaces */
+    .dark .glass-panel {
+      background: rgba(17, 24, 39, 0.72);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    html:not(.dark) .glass-panel {
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(15, 23, 42, 0.07);
+      box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.04);
+    }
+
+    .dark .task-card {
+      background: linear-gradient(180deg, rgba(30, 41, 59, 0.65) 0%, rgba(22, 31, 48, 0.85) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .dark .task-card:hover {
+      border-color: rgba(99, 102, 241, 0.45);
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(99, 102, 241, 0.15);
+    }
+    html:not(.dark) .task-card {
+      background: #FFFFFF;
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+    html:not(.dark) .task-card:hover {
+      border-color: rgba(99, 102, 241, 0.4);
+      box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.08);
+    }
+
+    /* Drag and drop states */
+    .task-card.dragging {
+      opacity: 0.45;
+      transform: scale(0.98);
+    }
+    .kanban-dropzone.drag-over {
+      background: rgba(99, 102, 241, 0.09);
+      border-color: rgba(99, 102, 241, 0.5);
+    }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.45); }
+
+    /* Modal animation */
+    @keyframes modalIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .modal-animate { animation: modalIn 0.18s ease-out forwards; }
+  </style>
+</head>
+<body class="ambient-bg text-slate-900 dark:text-slate-100 min-h-screen flex overflow-x-hidden transition-colors duration-200">
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="sidebar-backdrop" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-30 hidden lg:hidden"></div>
+
+  <!-- Sidebar -->
+  <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-64 glass-panel flex flex-col justify-between transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-out shrink-0">
+    <div class="p-4 flex flex-col gap-6 overflow-y-auto">
+      <!-- Brand -->
+      <div class="flex items-center justify-between px-1">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 flex items-center justify-center shadow-lg shadow-indigo-500/25">
+            <i data-lucide="zap" class="w-5 h-5 text-white"></i>
+          </div>
+          <div>
+            <span class="font-bold text-base tracking-tight block leading-none">Veloce</span>
+            <span class="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Task Workspace</span>
+          </div>
+        </div>
+        <button id="close-sidebar-btn" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200" aria-label="Close sidebar">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Views Navigation -->
+      <div>
+        <p class="px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-2">Workspace</p>
+        <nav class="flex flex-col gap-1" id="view-nav">
+          <button data-view="board" class="nav-view-btn flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium transition-all">
+            <span class="flex items-center gap-2.5"><i data-lucide="kanban" class="w-4 h-4"></i> Board</span>
+            <span class="text-xs px-1.5 py-0.5 rounded-md bg-slate-200/70 dark:bg-white/10 tabular-nums" id="nav-count-board">0</span>
+          </button>
+          <button data-view="list" class="nav-view-btn flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium transition-all">
+            <span class="flex items-center gap-2.5"><i data-lucide="list-checks" class="w-4 h-4"></i> List</span>
+            <span class="text-xs px-1.5 py-0.5 rounded-md bg-slate-200/70 dark:bg-white/10 tabular-nums" id="nav-count-list">0</span>
+          </button>
+          <button data-view="today" class="nav-view-btn flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium transition-all">
+            <span class="flex items-center gap-2.5"><i data-lucide="sun" class="w-4 h-4"></i> Today &amp; Focus</span>
+            <span class="text-xs px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 tabular-nums" id="nav-count-today">0</span>
+          </button>
+          <button data-view="analytics" class="nav-view-btn flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium transition-all">
+            <span class="flex items-center gap-2.5"><i data-lucide="bar-chart-3" class="w-4 h-4"></i> Analytics</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Projects Filter -->
+      <div>
+        <p class="px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-2">Projects</p>
+        <div class="flex flex-col gap-1" id="project-nav"></div>
+      </div>
+    </div>
+
+    <!-- Focus Timer Mini Widget & Reset -->
+    <div class="p-4 border-t border-slate-200/70 dark:border-white/10 flex flex-col gap-3">
+      <div class="rounded-xl p-3 bg-gradient-to-br from-indigo-500/10 via-violet-500/10 to-transparent border border-indigo-500/20">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-xs font-semibold text-indigo-600 dark:text-indigo-300 flex items-center gap-1.5">
+            <i data-lucide="timer" class="w-3.5 h-3.5"></i> Focus Timer
+          </span>
+          <button id="timer-mute-btn" class="text-slate-400 hover:text-indigo-400 transition-colors" title="Toggle chime sound" aria-label="Toggle chime sound">
+            <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+        <div class="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white" id="sidebar-timer-display">25:00</div>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 mb-2.5" id="sidebar-timer-task">No task linked</p>
+        <div class="flex items-center gap-1.5">
+          <button id="timer-toggle-btn" class="flex-1 py-1.5 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors flex items-center justify-center gap-1">
+            <i data-lucide="play" class="w-3 h-3"></i> Start
+          </button>
+          <button id="timer-reset-btn" class="p-1.5 rounded-lg bg-slate-200/70 dark:bg-white/10 hover:bg-slate-300/70 dark:hover:bg-white/15 text-slate-600 dark:text-slate-300 transition-colors" title="Reset timer" aria-label="Reset timer">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      </div>
+
+      <button id="reset-demo-btn" class="text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 flex items-center gap-1.5 px-1 py-1 transition-colors">
+        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Reset sample tasks
+      </button>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex flex-col min-w-0 min-h-screen">
+    <!-- Top Bar -->
+    <header class="sticky top-0 z-20 glass-panel border-b border-slate-200/70 dark:border-white/10 px-4 sm:px-6 py-3">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <button id="open-sidebar-btn" class="lg:hidden p-2 rounded-xl bg-slate-200/70 dark:bg-white/10 text-slate-700 dark:text-slate-200" aria-label="Open menu">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+          <div class="min-w-0">
+            <h1 id="view-title" class="text-lg sm:text-xl font-bold tracking-tight truncate">Board</h1>
+            <p class="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">Wed, Dec 9, 2026 &middot; <span id="active-project-label">All Projects</span></p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+          <!-- Search -->
+          <div class="relative hidden md:block w-56 lg:w-64">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input id="search-input" type="text" placeholder="Search tasks... (/)" class="w-full pl-9 pr-3 py-1.5 text-sm rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all" />
+          </div>
+
+          <!-- Theme Toggle -->
+          <button id="theme-toggle-btn" class="p-2 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors" title="Toggle dark/light mode" aria-label="Toggle theme">
+            <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+            <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
+          </button>
+
+          <!-- New Task Button -->
+          <button id="new-task-btn" class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-sm font-medium shadow-md shadow-indigo-500/25 flex items-center gap-1.5 transition-all active:scale-95">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>New Task</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mobile Search & Priority Filter Strip -->
+      <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5" id="priority-filter-bar">
+          <button data-priority="all" class="priority-pill px-2.5 py-1 rounded-lg text-xs font-medium transition-all">All Priorities</button>
+          <button data-priority="high" class="priority-pill px-2.5 py-1 rounded-lg text-xs font-medium transition-all flex items-center gap-1">
+            <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> High
+          </button>
+          <button data-priority="medium" class="priority-pill px-2.5 py-1 rounded-lg text-xs font-medium transition-all flex items-center gap-1">
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Medium
+          </button>
+          <button data-priority="low" class="priority-pill px-2.5 py-1 rounded-lg text-xs font-medium transition-all flex items-center gap-1">
+            <span class="w-1.5 h-1.5 rounded-full bg-sky-500"></span> Low
+          </button>
+        </div>
+        <div class="md:hidden relative flex-1 min-w-[160px]">
+          <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input id="mobile-search-input" type="text" placeholder="Search..." class="w-full pl-8 pr-2.5 py-1 text-xs rounded-lg bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-indigo-500/50" />
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="flex-1 p-4 sm:p-6 flex flex-col gap-6 max-w-[1440px] w-full mx-auto">
+      <!-- KPI Strip -->
+      <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" id="kpi-strip">
+        <div class="glass-panel rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Total Tasks</p>
+            <p class="text-2xl font-bold tabular-nums mt-0.5" id="kpi-total">0</p>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-indigo-500/15 text-indigo-500 flex items-center justify-center">
+            <i data-lucide="layers" class="w-5 h-5"></i>
+          </div>
+        </div>
+        <div class="glass-panel rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p class="text-xs font-medium text-slate-500 dark:text-slate-400">In Progress</p>
+            <p class="text-2xl font-bold tabular-nums mt-0.5 text-amber-500" id="kpi-progress">0</p>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center">
+            <i data-lucide="loader" class="w-5 h-5"></i>
+          </div>
+        </div>
+        <div class="glass-panel rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Completed</p>
+            <div class="flex items-baseline gap-2 mt-0.5">
+              <p class="text-2xl font-bold tabular-nums text-emerald-500" id="kpi-done">0</p>
+              <span class="text-xs font-medium text-slate-400 tabular-nums" id="kpi-rate">0%</span>
+            </div>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
+            <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+          </div>
+        </div>
+        <div class="glass-panel rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Due Today</p>
+            <p class="text-2xl font-bold tabular-nums mt-0.5 text-rose-500" id="kpi-due">0</p>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center">
+            <i data-lucide="calendar-clock" class="w-5 h-5"></i>
+          </div>
+        </div>
+      </section>
+
+      <!-- Dynamic View Area -->
+      <section id="view-container" class="flex-1"></section>
+    </main>
+  </div>
+
+  <!-- Task Create / Edit Modal -->
+  <div id="task-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+    <div class="glass-panel w-full max-w-lg rounded-2xl p-5 sm:p-6 modal-animate max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h2 id="modal-title" class="text-lg font-bold">New Task</h2>
+        <button id="close-modal-btn" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200" aria-label="Close modal">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="task-form" class="flex flex-col gap-4">
+        <input type="hidden" id="task-id-input" />
+        <div>
+          <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1" for="task-title-input">Title</label>
+          <input id="task-title-input" type="text" required placeholder="e.g., Finalize Q4 launch checklist" class="w-full px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/50" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1" for="task-desc-input">Description</label>
+          <textarea id="task-desc-input" rows="2" placeholder="Add context, links, or notes..." class="w-full px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/50 resize-none"></textarea>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1" for="task-status-input">Status</label>
+            <select id="task-status-input" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-obsidian-800 border border-slate-200 dark:border-white/10 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/50">
+              <option value="todo">To Do</option>
+              <option value="in-progress">In Progress</option>
+              <option value="done">Done</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1" for="task-priority-input">Priority</label>
+            <select id="task-priority-input" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-obsidian-800 border border-slate-200 dark:border-white/10 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/50">
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1" for="task-project-input">Project</label>
+            <select id="task-project-input" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-obsidian-800 border border-slate-200 dark:border-white/10 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/50">
+              <option value="Product Launch">Product Launch</option>
+              <option value="Design System">Design System</option>
+              <option value="Engineering">Engineering</option>
+              <option value="Personal">Personal</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1" for="task-due-input">Due Date</label>
+            <input id="task-due-input" type="date" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/50" />
+          </div>
+        </div>
+
+        <!-- Subtasks Editor -->
+        <div>
+          <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">Subtasks</label>
+          <div id="modal-subtasks-list" class="flex flex-col gap-1.5 mb-2"></div>
+          <div class="flex gap-2">
+            <input id="new-subtask-input" type="text" placeholder="Add a subtask..." class="flex-1 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/50" />
+            <button type="button" id="add-subtask-btn" class="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-white/10 hover:bg-slate-300 dark:hover:bg-white/20 text-xs font-medium transition-colors">Add</button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-3 border-t border-slate-200/70 dark:border-white/10">
+          <button type="button" id="delete-task-btn" class="hidden px-3 py-2 rounded-xl text-rose-500 hover:bg-rose-500/10 text-sm font-medium transition-colors flex items-center gap-1.5">
+            <i data-lucide="trash-2" class="w-4 h-4"></i> Delete
+          </button>
+          <div class="flex items-center gap-2 ml-auto">
+            <button type="button" id="cancel-modal-btn" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-sm font-medium transition-colors">Cancel</button>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-sm font-medium shadow-md shadow-indigo-500/25 transition-all">Save Task</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'veloce_tasks_v1';
+      const THEME_KEY = 'veloce_theme_v1';
+      const TODAY_STR = '2026-12-09';
+
+      const PROJECTS = [
+        { name: 'All', color: 'bg-indigo-500' },
+        { name: 'Product Launch', color: 'bg-violet-500' },
+        { name: 'Design System', color: 'bg-sky-500' },
+        { name: 'Engineering', color: 'bg-emerald-500' },
+        { name: 'Personal', color: 'bg-amber-500' },
+      ];
+
+      const DEFAULT_TASKS = [
+        {
+          id: 't-101',
+          title: 'Ship Veloce 2.0 interactive onboarding flow',
+          description: 'Review final micro-interactions and verify mobile viewport transitions.',
+          status: 'in-progress',
+          priority: 'high',
+          project: 'Product Launch',
+          dueDate: '2026-12-09',
+          subtasks: [
+            { id: 's-1', text: 'Audit step-2 animation timing', done: true },
+            { id: 's-2', text: 'Test keyboard navigation', done: true },
+            { id: 's-3', text: 'Sign off with design lead', done: false }
+          ]
+        },
+        {
+          id: 't-102',
+          title: 'Refine glassmorphic token palette',
+          description: 'Standardize surface opacity and border contrast across light and dark themes.',
+          status: 'todo',
+          priority: 'high',
+          project: 'Design System',
+          dueDate: '2026-12-09',
+          subtasks: [
+            { id: 's-4', text: 'Check WCAG AA contrast ratios', done: false },
+            { id: 's-5', text: 'Export CSS custom properties', done: false }
+          ]
+        },
+        {
+          id: 't-103',
+          title: 'Optimize IndexedDB sync worker',
+          description: 'Batch local mutations to prevent main-thread jank during rapid drag-and-drop.',
+          status: 'in-progress',
+          priority: 'medium',
+          project: 'Engineering',
+          dueDate: '2026-12-10',
+          subtasks: [
+            { id: 's-6', text: 'Benchmark 500-task payload', done: true },
+            { id: 's-7', text: 'Add debounce queue', done: false }
+          ]
+        },
+        {
+          id: 't-104',
+          title: 'Draft release notes & changelog',
+          description: 'Highlight keyboard shortcuts, focus timer, and analytics charts.',
+          status: 'todo',
+          priority: 'medium',
+          project: 'Product Launch',
+          dueDate: '2026-12-11',
+          subtasks: []
+        },
+        {
+          id: 't-105',
+          title: 'Evening 5km tempo run',
+          description: 'Keep pace steady around 4:50/km and stretch calves afterward.',
+          status: 'todo',
+          priority: 'low',
+          project: 'Personal',
+          dueDate: '2026-12-09',
+          subtasks: []
+        },
+        {
+          id: 't-106',
+          title: 'Migrate icon set to Lucide 0.460',
+          description: 'Ensure consistent 1.75px stroke weight across sidebar and cards.',
+          status: 'done',
+          priority: 'low',
+          project: 'Design System',
+          dueDate: '2026-12-07',
+          subtasks: [
+            { id: 's-8', text: 'Replace legacy SVGs', done: true }
+          ]
+        },
+        {
+          id: 't-107',
+          title: 'Configure CI lighthouse performance gate',
+          description: 'Enforce >= 95 performance and accessibility score on PR previews.',
+          status: 'done',
+          priority: 'high',
+          project: 'Engineering',
+          dueDate: '2026-12-08',
+          subtasks: []
+        },
+        {
+          id: 't-108',
+          title: 'Prepare Q4 stakeholder demo deck',
+          description: 'Record 90-second live walkthrough of Kanban and Focus mode.',
+          status: 'todo',
+          priority: 'high',
+          project: 'Product Launch',
+          dueDate: '2026-12-12',
+          subtasks: [
+            { id: 's-9', text: 'Outline talking points', done: true },
+            { id: 's-10', text: 'Record screen capture', done: false }
+          ]
+        }
+      ];
+
+      // State
+      let state = {
+        tasks: loadTasks(),
+        view: 'board', // 'board' | 'list' | 'today' | 'analytics'
+        projectFilter: 'All',
+        priorityFilter: 'all',
+        searchQuery: '',
+        draggedTaskId: null,
+        modalSubtasks: [],
+        timer: {
+          secondsLeft: 25 * 60,
+          totalSeconds: 25 * 60,
+          running: false,
+          intervalId: null,
+          linkedTaskId: null,
+          muted: false
+        },
+        charts: {
+          statusChart: null,
+          trendChart: null
+        }
+      };
+
+      function loadTasks() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          }
+        } catch (e) {}
+        return JSON.parse(JSON.stringify(DEFAULT_TASKS));
+      }
+
+      function saveTasks() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.tasks));
+        } catch (e) {}
+      }
+
+      function initTheme() {
+        try {
+          const saved = localStorage.getItem(THEME_KEY);
+          if (saved === 'light') {
+            document.documentElement.classList.remove('dark');
+          } else {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      }
+
+      function toggleTheme() {
+        const isDark = document.documentElement.classList.toggle('dark');
+        try {
+          localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+        } catch (e) {}
+        if (state.view === 'analytics') renderView();
+      }
+
+      // Filtering
+      function getFilteredTasks() {
+        return state.tasks.filter(t => {
+          if (state.projectFilter !== 'All' && t.project !== state.projectFilter) return false;
+          if (state.priorityFilter !== 'all' && t.priority !== state.priorityFilter) return false;
+          if (state.searchQuery.trim() !== '') {
+            const q = state.searchQuery.toLowerCase();
+            const matchTitle = t.title.toLowerCase().includes(q);
+            const matchDesc = (t.description || '').toLowerCase().includes(q);
+            const matchProj = t.project.toLowerCase().includes(q);
+            if (!matchTitle && !matchDesc && !matchProj) return false;
+          }
+          return true;
+        });
+      }
+
+      // Toast helper
+      function showToast(message, type = 'info') {
+        const container = document.getElementById('toast-container');
+        const toast = document.createElement('div');
+        const iconMap = {
+          success: 'check-circle-2',
+          info: 'sparkles',
+          warn: 'alert-circle'
+        };
+        const colorMap = {
+          success: 'text-emerald-400',
+          info: 'text-indigo-400',
+          warn: 'text-amber-400'
+        };
+        toast.className = 'pointer-events-auto glass-panel px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2.5 text-sm font-medium transition-all duration-200 translate-y-2 opacity-0';
+        toast.innerHTML = `<i data-lucide="${iconMap[type] || 'info'}" class="w-4 h-4 ${colorMap[type] || 'text-indigo-400'} shrink-0"></i><span>${escapeHtml(message)}</span>`;
+        container.appendChild(toast);
+        if (window.lucide) lucide.createIcons({ nodes: [toast] });
+        requestAnimationFrame(() => {
+          toast.classList.remove('translate-y-2', 'opacity-0');
+        });
+        setTimeout(() => {
+          toast.classList.add('translate-y-2', 'opacity-0');
+          setTimeout(() => toast.remove(), 200);
+        }, 2600);
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function formatDueDate(dateStr) {
+        if (!dateStr) return 'No date';
+        if (dateStr === TODAY_STR) return 'Today';
+        const d = new Date(dateStr + 'T00:00:00');
+        if (isNaN(d.getTime())) return dateStr;
+        return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      }
+
+      function priorityBadge(priority) {
+        const styles = {
+          high: 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/20',
+          medium: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/20',
+          low: 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/20'
+        };
+        const labels = { high: 'High', medium: 'Medium', low: 'Low' };
+        return `<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold border ${styles[priority] || styles.medium}">${labels[priority] || 'Medium'}</span>`;
+      }
+
+      function projectDot(projectName) {
+        const proj = PROJECTS.find(p => p.name === projectName);
+        return proj ? proj.color : 'bg-slate-400';
+      }
+
+      // Audio chime using Web Audio API
+      function playChime() {
+        if (state.timer.muted) return;
+        try {
+          const ctx = new (window.AudioContext || window.webkitAudioContext)();
+          const now = ctx.currentTime;
+          [523.25, 659.25, 783.99].forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.12);
+            gain.gain.setValueAtTime(0.08, now + idx * 0.12);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.12 + 0.5);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now + idx * 0.12);
+            osc.stop(now + idx * 0.12 + 0.5);
+          });
+        } catch (e) {}
+      }
+
+      // Render KPIs & Navigation
+      function renderChrome() {
+        const all = state.tasks;
+        const filtered = getFilteredTasks();
+        const total = filtered.length;
+        const inProgress = filtered.filter(t => t.status === 'in-progress').length;
+        const done = filtered.filter(t => t.status === 'done').length;
+        const dueToday = filtered.filter(t => t.dueDate === TODAY_STR && t.status !== 'done').length;
+        const rate = total > 0 ? Math.round((done / total) * 100) : 0;
+
+        document.getElementById('kpi-total').textContent = total;
+        document.getElementById('kpi-progress').textContent = inProgress;
+        document.getElementById('kpi-done').textContent = done;
+        document.getElementById('kpi-rate').textContent = `${rate}%`;
+        document.getElementById('kpi-due').textContent = dueToday;
+
+        document.getElementById('nav-count-board').textContent = all.length;
+        document.getElementById('nav-count-list').textContent = all.length;
+        document.getElementById('nav-count-today').textContent = all.filter(t => t.dueDate === TODAY_STR && t.status !== 'done').length;
+
+        const titles = {
+          board: 'Kanban Board',
+          list: 'Task List',
+          today: 'Today & Focus',
+          analytics: 'Productivity Analytics'
+        };
+        document.getElementById('view-title').textContent = titles[state.view] || 'Board';
+        document.getElementById('active-project-label').textContent = state.projectFilter === 'All' ? 'All Projects' : state.projectFilter;
+
+        // View nav active state
+        document.querySelectorAll('.nav-view-btn').forEach(btn => {
+          const active = btn.dataset.view === state.view;
+          btn.className = `nav-view-btn flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium transition-all ${
+            active
+              ? 'bg-indigo-600/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/25'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-white/5 border border-transparent'
+          }`;
+        });
+
+        // Projects nav
+        const projNav = document.getElementById('project-nav');
+        projNav.innerHTML = PROJECTS.map(p => {
+          const count = p.name === 'All' ? all.length : all.filter(t => t.project === p.name).length;
+          const active = state.projectFilter === p.name;
+          return `
+            <button data-project="${escapeHtml(p.name)}" class="proj-filter-btn flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium transition-all ${
+              active
+                ? 'bg-slate-200/80 dark:bg-white/10 text-slate-900 dark:text-white'
+                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-white/5'
+            }">
+              <span class="flex items-center gap-2.5 truncate">
+                <span class="w-2 h-2 rounded-full ${p.color} shrink-0"></span>
+                <span class="truncate">${escapeHtml(p.name === 'All' ? 'All Projects' : p.name)}</span>
+              </span>
+              <span class="text-xs text-slate-400 tabular-nums">${count}</span>
+            </button>
+          `;
+        }).join('');
+
+        // Priority pills
+        document.querySelectorAll('.priority-pill').forEach(pill => {
+          const active = pill.dataset.priority === state.priorityFilter;
+          pill.className = `priority-pill px-2.5 py-1 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 ${
+            active
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/10'
+          }`;
+        });
+      }
+
+      function renderTaskCard(task) {
+        const subTotal = (task.subtasks || []).length;
+        const subDone = (task.subtasks || []).filter(s => s.done).length;
+        const isDone = task.status === 'done';
+        const isOverdueOrToday = task.dueDate === TODAY_STR && !isDone;
+
+        return `
+          <div class="task-card rounded-2xl p-4 cursor-pointer transition-all duration-150 group" draggable="true" data-task-id="${task.id}">
+            <div class="flex items-start justify-between gap-2 mb-2.5">
+              <div class="flex items-center gap-2 flex-wrap">
+                ${priorityBadge(task.priority)}
+                <span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <span class="w-1.5 h-1.5 rounded-full ${projectDot(task.project)}"></span>
+                  ${escapeHtml(task.project)}
+                </span>
+              </div>
+              <div class="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                <button type="button" data-action="focus" data-id="${task.id}" class="p-1 rounded-lg text-slate-400 hover:text-indigo-500 hover:bg-indigo-500/10 transition-colors" title="Focus on this task" aria-label="Focus on task">
+                  <i data-lucide="play-circle" class="w-4 h-4"></i>
+                </button>
+                <button type="button" data-action="toggle-done" data-id="${task.id}" class="p-1 rounded-lg ${isDone ? 'text-emerald-500 bg-emerald-500/10' : 'text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10'} transition-colors" title="${isDone ? 'Reopen task' : 'Mark complete'}" aria-label="Toggle complete">
+                  <i data-lucide="check" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <h3 class="text-sm font-semibold leading-snug mb-1 ${isDone ? 'line-through text-slate-400 dark:text-slate-500' : 'text-slate-900 dark:text-slate-100'}">${escapeHtml(task.title)}</h3>
+            ${task.description ? `<p class="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mb-3">${escapeHtml(task.description)}</p>` : '<div class="mb-2"></div>'}
+
+            <div class="flex items-center justify-between pt-2.5 border-t border-slate-200/60 dark:border-white/5 text-[11px] text-slate-500 dark:text-slate-400">
+              <span class="flex items-center gap-1 ${isOverdueOrToday ? 'text-rose-500 font-semibold' : ''}">
+                <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+                ${formatDueDate(task.dueDate)}
+              </span>
+              ${subTotal > 0 ? `
+                <span class="flex items-center gap-1 tabular-nums px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/5">
+                  <i data-lucide="check-square" class="w-3 h-3 text-indigo-400"></i>
+                  ${subDone}/${subTotal}
+                </span>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }
+
+      function renderBoardView(tasks) {
+        const columns = [
+          { id: 'todo', title: 'To Do', dot: 'bg-slate-400' },
+          { id: 'in-progress', title: 'In Progress', dot: 'bg-amber-500' },
+          { id: 'done', title: 'Done', dot: 'bg-emerald-500' }
+        ];
+
+        return `
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+            ${columns.map(col => {
+              const colTasks = tasks.filter(t => t.status === col.id);
+              return `
+                <div class="glass-panel rounded-2xl p-3.5 flex flex-col gap-3 kanban-dropzone border-2 border-transparent transition-colors min-h-[340px]" data-status="${col.id}">
+                  <div class="flex items-center justify-between px-1">
+                    <div class="flex items-center gap-2">
+                      <span class="w-2.5 h-2.5 rounded-full ${col.dot}"></span>
+                      <h2 class="text-sm font-semibold">${col.title}</h2>
+                      <span class="text-xs px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-slate-300 tabular-nums font-medium">${colTasks.length}</span>
+                    </div>
+                    <button type="button" data-action="quick-add" data-status="${col.id}" class="p-1 rounded-lg text-slate-400 hover:text-indigo-500 hover:bg-indigo-500/10 transition-colors" title="Add task to ${col.title}" aria-label="Quick add">
+                      <i data-lucide="plus" class="w-4 h-4"></i>
+                    </button>
+                  </div>
+                  <div class="flex flex-col gap-3">
+                    ${colTasks.length > 0
+                      ? colTasks.map(renderTaskCard).join('')
+                      : `<div class="py-10 text-center text-xs text-slate-400 dark:text-slate-500 border border-dashed border-slate-300/60 dark:border-white/10 rounded-xl">Drop tasks here</div>`
+                    }
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      }
+
+      function renderListView(tasks) {
+        if (tasks.length === 0) {
+          return `
+            <div class="glass-panel rounded-2xl p-12 text-center">
+              <p class="text-sm text-slate-500 dark:text-slate-400">No tasks match your current filters.</p>
+            </div>
+          `;
+        }
+        const statusLabels = { 'todo': 'To Do', 'in-progress': 'In Progress', 'done': 'Done' };
+        const statusColors = {
+          'todo': 'bg-slate-500/15 text-slate-500 dark:text-slate-300',
+          'in-progress': 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+          'done': 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+        };
+
+        return `
+          <div class="glass-panel rounded-2xl overflow-hidden">
+            <div class="divide-y divide-slate-200/70 dark:divide-white/5">
+              ${tasks.map(t => {
+                const isDone = t.status === 'done';
+                const subTotal = (t.subtasks || []).length;
+                const subDone = (t.subtasks || []).filter(s => s.done).length;
+                return `
+                  <div class="flex items-center justify-between gap-3 px-4 py-3.5 hover:bg-slate-100/60 dark:hover:bg-white/[0.03] transition-colors cursor-pointer" data-task-id="${t.id}">
+                    <div class="flex items-center gap-3 min-w-0 flex-1">
+                      <button type="button" data-action="toggle-done" data-id="${t.id}" class="w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                        isDone ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300 dark:border-slate-600 hover:border-indigo-500'
+                      }" aria-label="Toggle complete">
+                        ${isDone ? '<i data-lucide="check" class="w-3.5 h-3.5"></i>' : ''}
+                      </button>
+                      <div class="min-w-0 flex-1">
+                        <p class="text-sm font-medium truncate ${isDone ? 'line-through text-slate-400' : ''}">${escapeHtml(t.title)}</p>
+                        <div class="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full ${projectDot(t.project)}"></span>${escapeHtml(t.project)}</span>
+                          ${subTotal > 0 ? `<span>&middot; ${subDone}/${subTotal} subtasks</span>` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+                      <span class="hidden sm:inline-block px-2 py-0.5 rounded-md text-[11px] font-medium ${statusColors[t.status]}">${statusLabels[t.status]}</span>
+                      ${priorityBadge(t.priority)}
+                      <span class="text-xs text-slate-500 dark:text-slate-400 tabular-nums w-14 text-right">${formatDueDate(t.dueDate)}</span>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      function renderTodayView(tasks) {
+        const dueToday = tasks.filter(t => t.dueDate === TODAY_STR && t.status !== 'done');
+        const highPriority = tasks.filter(t => t.priority === 'high' && t.dueDate !== TODAY_STR && t.status !== 'done');
+        const linkedTask = state.tasks.find(t => t.id === state.timer.linkedTaskId);
+
+        return `
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="lg:col-span-2 flex flex-col gap-5">
+              <div class="glass-panel rounded-2xl p-5">
+                <div class="flex items-center justify-between mb-4">
+                  <h2 class="text-base font-bold flex items-center gap-2">
+                    <i data-lucide="sun" class="w-4 h-4 text-amber-500"></i> Due Today
+                  </h2>
+                  <span class="text-xs font-medium text-slate-400">${dueToday.length} remaining</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  ${dueToday.length > 0
+                    ? dueToday.map(renderTaskCard).join('')
+                    : `<p class="text-sm text-slate-400 col-span-2 py-4 text-center">All caught up for today!</p>`
+                  }
+                </div>
+              </div>
+
+              <div class="glass-panel rounded-2xl p-5">
+                <h2 class="text-base font-bold flex items-center gap-2 mb-4">
+                  <i data-lucide="flame" class="w-4 h-4 text-rose-500"></i> High Priority Queue
+                </h2>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  ${highPriority.length > 0
+                    ? highPriority.map(renderTaskCard).join('')
+                    : `<p class="text-sm text-slate-400 col-span-2 py-4 text-center">No other high-priority tasks.</p>`
+                  }
+                </div>
+              </div>
+            </div>
+
+            <div class="glass-panel rounded-2xl p-6 flex flex-col items-center justify-center text-center h-fit">
+              <div class="w-12 h-12 rounded-2xl bg-indigo-500/15 text-indigo-500 flex items-center justify-center mb-3">
+                <i data-lucide="headphones" class="w-6 h-6"></i>
+              </div>
+              <h2 class="text-base font-bold">Deep Focus Session</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-5">
+                ${linkedTask ? `Working on: <strong class="text-slate-800 dark:text-slate-200">${escapeHtml(linkedTask.title)}</strong>` : 'Click the play icon on any task card to link it here.'}
+              </p>
+              <div class="text-5xl font-bold tracking-tight tabular-nums bg-gradient-to-r from-indigo-500 to-violet-500 bg-clip-text text-transparent mb-6" id="main-timer-display">
+                ${formatTimer(state.timer.secondsLeft)}
+              </div>
+              <div class="flex items-center gap-2 w-full">
+                <button type="button" id="main-timer-toggle" class="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-sm font-medium shadow-md shadow-indigo-500/25 transition-all">
+                  ${state.timer.running ? 'Pause' : 'Start Focus'}
+                </button>
+                <button type="button" id="main-timer-reset" class="py-2.5 px-4 rounded-xl bg-slate-200/70 dark:bg-white/10 hover:bg-slate-300/70 dark:hover:bg-white/15 text-sm font-medium transition-colors">
+                  Reset
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderAnalyticsView() {
+        return `
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="glass-panel rounded-2xl p-5">
+              <h2 class="text-base font-bold mb-1">Tasks by Status</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mb-4">Live distribution across your workspace</p>
+              <div class="relative h-72">
+                <canvas id="status-chart"></canvas>
+              </div>
+            </div>
+            <div class="glass-panel rounded-2xl p-5">
+              <h2 class="text-base font-bold mb-1">Tasks by Project</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mb-4">Active vs. completed workload per project</p>
+              <div class="relative h-72">
+                <canvas id="project-chart"></canvas>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function initCharts() {
+        if (state.charts.statusChart) { state.charts.statusChart.destroy(); state.charts.statusChart = null; }
+        if (state.charts.trendChart) { state.charts.trendChart.destroy(); state.charts.trendChart = null; }
+
+        const isDark = document.documentElement.classList.contains('dark');
+        const textColor = isDark ? '#94A3B8' : '#475569';
+        const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.06)';
+
+        const statusCtx = document.getElementById('status-chart');
+        const projCtx = document.getElementById('project-chart');
+        if (!statusCtx || !projCtx || !window.Chart) return;
+
+        const filtered = getFilteredTasks();
+        const todoCount = filtered.filter(t => t.status === 'todo').length;
+        const progCount = filtered.filter(t => t.status === 'in-progress').length;
+        const doneCount = filtered.filter(t => t.status === 'done').length;
+
+        state.charts.statusChart = new Chart(statusCtx, {
+          type: 'doughnut',
+          data: {
+            labels: ['To Do', 'In Progress', 'Done'],
+            datasets: [{
+              data: [todoCount, progCount, doneCount],
+              backgroundColor: ['#64748B', '#F59E0B', '#10B981'],
+              borderWidth: 0,
+              hoverOffset: 6
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '68%',
+            plugins: {
+              legend: { position: 'bottom', labels: { color: textColor, padding: 16, usePointStyle: true } }
+            }
+          }
+        });
+
+        const projNames = PROJECTS.filter(p => p.name !== 'All').map(p => p.name);
+        const activeCounts = projNames.map(name => state.tasks.filter(t => t.project === name && t.status !== 'done').length);
+        const doneCounts = projNames.map(name => state.tasks.filter(t => t.project === name && t.status === 'done').length);
+
+        state.charts.trendChart = new Chart(projCtx, {
+          type: 'bar',
+          data: {
+            labels: projNames,
+            datasets: [
+              { label: 'Active', data: activeCounts, backgroundColor: '#6366F1', borderRadius: 6 },
+              { label: 'Completed', data: doneCounts, backgroundColor: '#10B981', borderRadius: 6 }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              x: { stacked: true, ticks: { color: textColor }, grid: { display: false } },
+              y: { stacked: true, beginAtZero: true, ticks: { stepSize: 1, color: textColor }, grid: { color: gridColor } }
+            },
+            plugins: {
+              legend: { position: 'bottom', labels: { color: textColor, padding: 16, usePointStyle: true } }
+            }
+          }
+        });
+      }
+
+      function renderView() {
+        renderChrome();
+        const container = document.getElementById('view-container');
+        const tasks = getFilteredTasks();
+
+        if (state.view === 'board') {
+          container.innerHTML = renderBoardView(tasks);
+          attachDragAndDrop();
+        } else if (state.view === 'list') {
+          container.innerHTML = renderListView(tasks);
+        } else if (state.view === 'today') {
+          container.innerHTML = renderTodayView(tasks);
+          const mainToggle = document.getElementById('main-timer-toggle');
+          const mainReset = document.getElementById('main-timer-reset');
+          if (mainToggle) mainToggle.addEventListener('click', toggleTimer);
+          if (mainReset) mainReset.addEventListener('click', resetTimer);
+        } else if (state.view === 'analytics') {
+          container.innerHTML = renderAnalyticsView();
+          initCharts();
+        }
+
+        if (window.lucide) lucide.createIcons();
+      }
+
+      // Drag and drop for Kanban
+      function attachDragAndDrop() {
+        document.querySelectorAll('.task-card[draggable="true"]').forEach(card => {
+          card.addEventListener('dragstart', e => {
+            state.draggedTaskId = card.dataset.taskId;
+            card.classList.add('dragging');
+            e.dataTransfer.effectAllowed = 'move';
+          });
+          card.addEventListener('dragend', () => {
+            card.classList.remove('dragging');
+            state.draggedTaskId = null;
+            document.querySelectorAll('.kanban-dropzone').forEach(z => z.classList.remove('drag-over'));
+          });
+        });
+
+        document.querySelectorAll('.kanban-dropzone').forEach(zone => {
+          zone.addEventListener('dragover', e => {
+            e.preventDefault();
+            zone.classList.add('drag-over');
+          });
+          zone.addEventListener('dragleave', () => {
+            zone.classList.remove('drag-over');
+          });
+          zone.addEventListener('drop', e => {
+            e.preventDefault();
+            zone.classList.remove('drag-over');
+            const newStatus = zone.dataset.status;
+            if (state.draggedTaskId && newStatus) {
+              updateTaskStatus(state.draggedTaskId, newStatus);
+            }
+          });
+        });
+      }
+
+      function updateTaskStatus(taskId, newStatus) {
+        const task = state.tasks.find(t => t.id === taskId);
+        if (!task || task.status === newStatus) return;
+        task.status = newStatus;
+        saveTasks();
+        if (newStatus === 'done' && window.confetti) {
+          confetti({ particleCount: 45, spread: 60, origin: { y: 0.7 } });
+          showToast('Task completed!', 'success');
+        }
+        renderView();
+      }
+
+      // Modal logic
+      function openModal(task = null, defaultStatus = 'todo') {
+        const modal = document.getElementById('task-modal');
+        const deleteBtn = document.getElementById('delete-task-btn');
+        document.getElementById('modal-title').textContent = task ? 'Edit Task' : 'New Task';
+        document.getElementById('task-id-input').value = task ? task.id : '';
+        document.getElementById('task-title-input').value = task ? task.title : '';
+        document.getElementById('task-desc-input').value = task ? (task.description || '') : '';
+        document.getElementById('task-status-input').value = task ? task.status : defaultStatus;
+        document.getElementById('task-priority-input').value = task ? task.priority : 'medium';
+        document.getElementById('task-project-input').value = task ? task.project : (state.projectFilter !== 'All' ? state.projectFilter : 'Product Launch');
+        document.getElementById('task-due-input').value = task ? (task.dueDate || TODAY_STR) : TODAY_STR;
+
+        state.modalSubtasks = task && Array.isArray(task.subtasks)
+          ? JSON.parse(JSON.stringify(task.subtasks))
+          : [];
+        renderModalSubtasks();
+
+        if (task) {
+          deleteBtn.classList.remove('hidden');
+        } else {
+          deleteBtn.classList.add('hidden');
+        }
+
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        document.getElementById('task-title-input').focus();
+      }
+
+      function closeModal() {
+        const modal = document.getElementById('task-modal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+
+      function renderModalSubtasks() {
+        const list = document.getElementById('modal-subtasks-list');
+        list.innerHTML = state.modalSubtasks.map((s, idx) => `
+          <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-white/5 text-sm">
+            <label class="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+              <input type="checkbox" data-sub-idx="${idx}" class="modal-sub-check rounded text-indigo-600 focus:ring-indigo-500" ${s.done ? 'checked' : ''} />
+              <span class="truncate ${s.done ? 'line-through text-slate-400' : ''}">${escapeHtml(s.text)}</span>
+            </label>
+            <button type="button" data-sub-del="${idx}" class="text-slate-400 hover:text-rose-500 text-xs px-1">Remove</button>
+          </div>
+        `).join('');
+      }
+
+      // Timer logic
+      function formatTimer(sec) {
+        const m = Math.floor(sec / 60);
+        const s = sec % 60;
+        return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      }
+
+      function syncTimerUI() {
+        const formatted = formatTimer(state.timer.secondsLeft);
+        document.getElementById('sidebar-timer-display').textContent = formatted;
+        const mainDisplay = document.getElementById('main-timer-display');
+        if (mainDisplay) mainDisplay.textContent = formatted;
+
+        const sidebarBtn = document.getElementById('timer-toggle-btn');
+        sidebarBtn.innerHTML = state.timer.running
+          ? '<i data-lucide="pause" class="w-3 h-3"></i> Pause'
+          : '<i data-lucide="play" class="w-3 h-3"></i> Start';
+
+        const mainBtn = document.getElementById('main-timer-toggle');
+        if (mainBtn) mainBtn.textContent = state.timer.running ? 'Pause' : 'Start Focus';
+
+        const linked = state.tasks.find(t => t.id === state.timer.linkedTaskId);
+        document.getElementById('sidebar-timer-task').textContent = linked ? linked.title : 'No task linked';
+
+        if (window.lucide) lucide.createIcons({ nodes: [sidebarBtn] });
+      }
+
+      function toggleTimer() {
+        if (state.timer.running) {
+          clearInterval(state.timer.intervalId);
+          state.timer.intervalId = null;
+          state.timer.running = false;
+        } else {
+          state.timer.running = true;
+          state.timer.intervalId = setInterval(() => {
+            if (state.timer.secondsLeft > 0) {
+              state.timer.secondsLeft -= 1;
+              syncTimerUI();
+            } else {
+              clearInterval(state.timer.intervalId);
+              state.timer.intervalId = null;
+              state.timer.running = false;
+              playChime();
+              showToast('Focus session complete!', 'success');
+              if (window.confetti) confetti({ particleCount: 60, spread: 70 });
+              state.timer.secondsLeft = state.timer.totalSeconds;
+              syncTimerUI();
+            }
+          }, 1000);
+        }
+        syncTimerUI();
+      }
+
+      function resetTimer() {
+        if (state.timer.intervalId) clearInterval(state.timer.intervalId);
+        state.timer.intervalId = null;
+        state.timer.running = false;
+        state.timer.secondsLeft = state.timer.totalSeconds;
+        syncTimerUI();
+      }
+
+      // Event Listeners
+      document.getElementById('view-nav').addEventListener('click', e => {
+        const btn = e.target.closest('.nav-view-btn');
+        if (!btn) return;
+        state.view = btn.dataset.view;
+        closeMobileSidebar();
+        renderView();
+      });
+
+      document.getElementById('project-nav').addEventListener('click', e => {
+        const btn = e.target.closest('.proj-filter-btn');
+        if (!btn) return;
+        state.projectFilter = btn.dataset.project;
+        closeMobileSidebar();
+        renderView();
+      });
+
+      document.getElementById('priority-filter-bar').addEventListener('click', e => {
+        const pill = e.target.closest('.priority-pill');
+        if (!pill) return;
+        state.priorityFilter = pill.dataset.priority;
+        renderView();
+      });
+
+      function handleSearch(val) {
+        state.searchQuery = val;
+        document.getElementById('search-input').value = val;
+        document.getElementById('mobile-search-input').value = val;
+        renderView();
+      }
+      document.getElementById('search-input').addEventListener('input', e => handleSearch(e.target.value));
+      document.getElementById('mobile-search-input').addEventListener('input', e => handleSearch(e.target.value));
+
+      // Delegated clicks in main view
+      document.getElementById('view-container').addEventListener('click', e => {
+        const actionBtn = e.target.closest('[data-action]');
+        if (actionBtn) {
+          e.stopPropagation();
+          const action = actionBtn.dataset.action;
+          const id = actionBtn.dataset.id;
+          if (action === 'toggle-done') {
+            const task = state.tasks.find(t => t.id === id);
+            if (task) updateTaskStatus(id, task.status === 'done' ? 'todo' : 'done');
+          } else if (action === 'focus') {
+            state.timer.linkedTaskId = id;
+            resetTimer();
+            toggleTimer();
+            showToast('Focus timer started', 'info');
+          } else if (action === 'quick-add') {
+            openModal(null, actionBtn.dataset.status || 'todo');
+          }
+          return;
+        }
+        const card = e.target.closest('[data-task-id]');
+        if (card) {
+          const task = state.tasks.find(t => t.id === card.dataset.taskId);
+          if (task) openModal(task);
+        }
+      });
+
+      // Modal events
+      document.getElementById('new-task-btn').addEventListener('click', () => openModal());
+      document.getElementById('close-modal-btn').addEventListener('click', closeModal);
+      document.getElementById('cancel-modal-btn').addEventListener('click', closeModal);
+      document.getElementById('task-modal').addEventListener('click', e => {
+        if (e.target.id === 'task-modal') closeModal();
+      });
+
+      document.getElementById('add-subtask-btn').addEventListener('click', () => {
+        const input = document.getElementById('new-subtask-input');
+        const text = input.value.trim();
+        if (!text) return;
+        state.modalSubtasks.push({ id: 's-' + Date.now(), text, done: false });
+        input.value = '';
+        renderModalSubtasks();
+      });
+
+      document.getElementById('modal-subtasks-list').addEventListener('change', e => {
+        if (e.target.classList.contains('modal-sub-check')) {
+          const idx = Number(e.target.dataset.subIdx);
+          if (state.modalSubtasks[idx]) {
+            state.modalSubtasks[idx].done = e.target.checked;
+            renderModalSubtasks();
+          }
+        }
+      });
+
+      document.getElementById('modal-subtasks-list').addEventListener('click', e => {
+        const delBtn = e.target.closest('[data-sub-del]');
+        if (delBtn) {
+          const idx = Number(delBtn.dataset.subDel);
+          state.modalSubtasks.splice(idx, 1);
+          renderModalSubtasks();
+        }
+      });
+
+      document.getElementById('task-form').addEventListener('submit', e => {
+        e.preventDefault();
+        const id = document.getElementById('task-id-input').value;
+        const payload = {
+          title: document.getElementById('task-title-input').value.trim(),
+          description: document.getElementById('task-desc-input').value.trim(),
+          status: document.getElementById('task-status-input').value,
+          priority: document.getElementById('task-priority-input').value,
+          project: document.getElementById('task-project-input').value,
+          dueDate: document.getElementById('task-due-input').value,
+          subtasks: state.modalSubtasks
+        };
+        if (!payload.title) return;
+
+        if (id) {
+          const idx = state.tasks.findIndex(t => t.id === id);
+          if (idx !== -1) state.tasks[idx] = { ...state.tasks[idx], ...payload };
+          showToast('Task updated', 'success');
+        } else {
+          state.tasks.unshift({ id: 't-' + Date.now(), ...payload });
+          showToast('Task created', 'success');
+        }
+        saveTasks();
+        closeModal();
+        renderView();
+      });
+
+      document.getElementById('delete-task-btn').addEventListener('click', () => {
+        const id = document.getElementById('task-id-input').value;
+        if (!id) return;
+        state.tasks = state.tasks.filter(t => t.id !== id);
+        if (state.timer.linkedTaskId === id) {
+          state.timer.linkedTaskId = null;
+          syncTimerUI();
+        }
+        saveTasks();
+        closeModal();
+        showToast('Task deleted', 'warn');
+        renderView();
+      });
+
+      // Sidebar & Theme & Timer controls
+      function openMobileSidebar() {
+        document.getElementById('sidebar').classList.remove('-translate-x-full');
+        document.getElementById('sidebar-backdrop').classList.remove('hidden');
+      }
+      function closeMobileSidebar() {
+        document.getElementById('sidebar').classList.add('-translate-x-full');
+        document.getElementById('sidebar-backdrop').classList.add('hidden');
+      }
+      document.getElementById('open-sidebar-btn').addEventListener('click', openMobileSidebar);
+      document.getElementById('close-sidebar-btn').addEventListener('click', closeMobileSidebar);
+      document.getElementById('sidebar-backdrop').addEventListener('click', closeMobileSidebar);
+
+      document.getElementById('theme-toggle-btn').addEventListener('click', toggleTheme);
+      document.getElementById('timer-toggle-btn').addEventListener('click', toggleTimer);
+      document.getElementById('timer-reset-btn').addEventListener('click', resetTimer);
+      document.getElementById('timer-mute-btn').addEventListener('click', () => {
+        state.timer.muted = !state.timer.muted;
+        const btn = document.getElementById('timer-mute-btn');
+        btn.innerHTML = `<i data-lucide="${state.timer.muted ? 'volume-x' : 'volume-2'}" class="w-3.5 h-3.5"></i>`;
+        if (window.lucide) lucide.createIcons({ nodes: [btn] });
+      });
+
+      document.getElementById('reset-demo-btn').addEventListener('click', () => {
+        state.tasks = JSON.parse(JSON.stringify(DEFAULT_TASKS));
+        state.projectFilter = 'All';
+        state.priorityFilter = 'all';
+        handleSearch('');
+        saveTasks();
+        showToast('Sample tasks restored', 'info');
+      });
+
+      // Keyboard shortcuts
+      document.addEventListener('keydown', e => {
+        const tag = (e.target.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+          if (e.key === 'Escape') closeModal();
+          return;
+        }
+        if (e.key === '/') {
+          e.preventDefault();
+          document.getElementById('search-input').focus();
+        } else if (e.key.toLowerCase() === 'n') {
+          e.preventDefault();
+          openModal();
+        } else if (e.key === 'Escape') {
+          closeModal();
+        }
+      });
+
+      // Init
+      initTheme();
+      syncTimerUI();
+      renderView();
+      // Register PWA service worker
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js').catch(() => {});
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
